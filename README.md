@@ -31,12 +31,114 @@ python -m GA.try_all_ga_configs                 # parameter grid
 | File | Role |
 | --- | --- |
 | `GA/gait_constants.py` | Joint limits, SPREAD/CLOSE, keyframes, couples (shared by GA and fitness) |
-| `GA/GA.py` | Seeding, operators, `run_GA`, export of qualifying gaits |
+| `GA/GA.py` | Seeding, operators, `run_GA`, export of qualifying gaits, live fitness plot |
 | `GA/fitness_function.py` | Rewards, penalties, combined fitness |
 | `GA/kinematics.py` | Body/leg geometry and forward kinematics (from the supplied MATLAB; same robot as the plot) |
 | `GA/plot_spider_pose.py` | One 3D pose (from the supplied MATLAB) |
 | `GA/render_gait.py` | Animate a saved gait |
+| `GA/evolution_graphs.py` | Extra GA diagnostic plots (fitness evolution, initial vs evolved) |
 | `GA/try_all_ga_configs.py` | Experiment script: tries combinations of selection, crossover rate, mutation rate and step size |
+
+On macOS, use `python3` if `python` is not installed.
+
+### Main fitness window (`plot_fitness_history` in `GA/GA.py`)
+
+This graph opens **automatically** when a GA run finishes (`python3 -m GA.GA`). It is the primary plot for reading **ΔF**.
+
+**What it shows**
+- **Best fitness** (thick line) — used for ΔF
+- **Mean fitness**
+- **Worst–best band** (shaded) — population range that generation (not a CI)
+- **ΔF on the legend:** \(\Delta F = F^* - F_0\)  
+  (\(F_0\) = best at generation 0, \(F^*\) = highest best fitness in the run)
+
+The terminal also prints:
+`DeltaF: F0(best)=...; F*(best)=...; DeltaF=... at generation ...`
+
+**How to open it**
+1. Automatic after any full run:
+   ```bash
+   python3 -m GA.GA
+   ```
+   Close the Matplotlib window when finished.
+
+2. Re-plot from `recent_run.pkl` without running the GA again:
+   ```bash
+   python3 -c "
+   import pickle
+   import matplotlib.pyplot as plt
+   from GA.GA import plot_fitness_history
+   with open('recent_run.pkl', 'rb') as f:
+       data = pickle.load(f)
+   plot_fitness_history(data['fitness_history'], 'Recent GA run')
+   plt.show()
+   "
+   ```
+
+**Data:** `recent_run.pkl` stores `fitness_history` with shape `(num_generations + 1, 3)` and columns `(mean, worst, best)`, including generation 0.
+
+### Additional evolution visualisations (`GA/evolution_graphs.py`)
+
+Separate from the live window in `main()`. There is **one data helper** and **two PNG graphs**.
+
+**Helper (not a graph)**
+
+| Function | Role |
+| --- | --- |
+| `collect_generation_summary` | From the saved populations, builds best/mean fitness curves, the best gait each generation, and the best-ever gait. Call this once, then pass its `summary` dict into the plot functions. |
+
+**The two graphs**
+
+| # | Function | Output file | What it shows / why it matters |
+| --- | --- | --- | --- |
+| 1 | `plot_fitness_evolution` | `graph1_fitness_evolution.png` | **Best** and **mean** fitness vs generation. Shows that the GA is learning. ΔF is the rise of the best curve from generation 0 to its peak (\(F^* - F_0\)). |
+| 2 | `plot_initial_vs_evolved` | `graph2_initial_vs_evolved.png` | For every leg and joint, the **300-frame angle trajectory** of the **generation-0 best** (grey) vs the **best-ever** gait (blue). Shows *what* changed in the walk, not only that fitness went up. |
+
+**How to generate the two graphs** (from the repository root, venv activated).  
+Collect every generation with `run_GA`’s `on_generation` callback, build a summary, then call the plot functions:
+
+```bash
+python3 << 'EOF'
+from pathlib import Path
+import numpy as np
+from GA.GA import run_GA, evaluate_fitness, tournament_selection
+from GA.evolution_graphs import (
+    collect_generation_summary,
+    plot_fitness_evolution,
+    plot_initial_vs_evolved,
+)
+
+populations = []
+
+def on_generation(generation, fitness, population):
+    populations.append(population.copy())
+
+run_GA(
+    population_size=100,
+    num_generations=1000,
+    crossover_rate=0.9,
+    mutation_rate=0.002,
+    mutation_std=0.005,
+    selection_method=lambda p, f, n: tournament_selection(p, f, n, tournament_size=7),
+    pop_seed=42,
+    initial_std=0.01,
+    on_generation=on_generation,
+)
+
+summary = collect_generation_summary(np.asarray(populations), evaluate_fitness)
+out_dir = Path(".")
+print(plot_fitness_evolution(summary, out_dir))
+print(plot_initial_vs_evolved(summary, out_dir))
+EOF
+```
+
+Open `graph1_fitness_evolution.png` and `graph2_initial_vs_evolved.png`.  
+Use a smaller `population_size` / `num_generations` for a quick test; use the values above for write-up figures.
+
+**Notes**
+- `collect_generation_summary` needs one full population per generation (including generation 0).
+- With elitism, best fitness does not decrease, so the final generation’s best gait is also the best-ever gait used in `plot_initial_vs_evolved`.
+- ΔF from a run is \(F^* - F_0\) on the best-fitness curve (or from the printed line / live plot in `main()`).
 
 ## 2. Intro
 
