@@ -358,7 +358,7 @@ For frame `f` in `0..299`, let `t = f / 299`. Its five inputs are:
 
 To build intuitition, we can think of `t` as a stopwatch and each sine/cosine pair as the position of a clock hand. One hand goes around once during the animation; the other goes around twice. Sine and cosine give the hand's vertical and horizontal positions. Both are useful because the same vertical position occurs on either side of the clock face; the horizontal position tells those points apart. Keeping `t` also distinguishes the start from the end, when both hands have returned to their starting positions. These sine/cosine inputs are called Fourier features.
 
-This idea is not ours. [Tancik et al. (2020)](https://proceedings.neurips.cc/paper_files/paper/2020/hash/55053683268957697aa39fba6f231c68-Abstract.html) show that Fourier features can help networks learn functions that vary rapidly with their inputs. [Time2Vec (Kazemi et al., 2019)](https://arxiv.org/abs/1907.05321) also combines steady progress with repeating time features. These papers motivated our choice to try this method when using just `t` wasn't giving us the results we wanted. Comparitive results showed that using the fourier features input system decreased our error by roughly 6x at epoch 300.
+This idea is not ours. Tancik et al. (2020) show that Fourier features can help networks learn functions that vary rapidly with their inputs. Time2Vec (Kazemi et al., 2019) also combines steady progress with repeating time features. These papers motivated our choice to try this method when using just `t` wasn't giving us the results we wanted. Comparitive results showed that using the fourier features input system decreased our error by roughly 6x at epoch 300.
 
 Please note that **the sine and cosine values are not the target joint angles.** The target for
 frame 75 is the GA gait's actual pose at frame 75, the target for frame 76 is its
@@ -384,15 +384,15 @@ The 64 neuron width was determined through experimentation. We tried widths 16, 
 
 The `NeuralNetwork` implementation model uses **sigmoid hidden units and a linear output layer** (`a = z`).
 We chose linear outputs because joint angles are continuous, signed targets: the network can predict radians directly without min/max scaling or fixed output bounds.
-The output derivative is 1, avoiding output-activation saturation during MSE training.
+The output derivative is 1, avoiding output-activation saturation during mean squared error (MSE) training.
 The sigmoid hidden layer still learns a nonlinear mapping from phase to pose.
 
-Training uses the team's generic `NeuralNetwork` class in `NN/NN.py`: mean squared error (MSE) across the 24 radian outputs, backpropagation, and gradient descent with an update after each frame example.
+Training uses the team's generic `NeuralNetwork` class in `NN/NN.py`: MSE across the 24 radian outputs, backpropagation, and gradient descent with an update after each frame example.
 The default learning rate is 0.1 and the default run is **5 epochs**.
 An epoch presents every saved gait in frame order. The loss plot (logarithmic y-axis) and console show
 dataset MSE before training (epoch 0) and after each completed epoch, using fixed
 weights at every measurement so the 0→1 improvement is directly comparable.
-Xavier-uniform initialisation centres the weights with the aim of reducing initial saturation, following [Glorot and Bengio (2010)](https://proceedings.mlr.press/v9/glorot10a.html).
+Xavier-uniform initialisation centres the weights with the aim of reducing initial saturation, following Glorot and Bengio (2010).
 Biases start at zero.
 
 #### Evaluation and limitations
@@ -402,7 +402,7 @@ limits alone does not prove effective walking, and GA fitness is not a substitut
 for simulator measurements.
 
 With a test 3,616-gait archive, one epoch already makes **1,084,800 weight updates**. Therefore, learning is fast -- few epochs are needed. We therefore default to 5 epochs of training.
-In the inspected one-epoch testing model, fitness rose from **1.56123** for the mean GA trajectory to **1.99450**. About **97% of this gain** came from a smaller acceleration penalty: the NN smoothed out jitter while largely preserving stepping. 
+In the inspected one-epoch testing model, fitness rose from **1.56123** for the mean GA trajectory to **1.99450**. About **97% of this gain** came from a smaller acceleration penalty: the NN smoothed out jitter while largely preserving stepping.
 
 A time-only network generates **one trajectory**. It cannot choose between gait styles or adapt to disturbances. Training on multiple gaits with the same time inputs encourages their mean pose at each frame, which might be ineffective if their timing or styles differ.
 Separate models or additional conditioning would be needed for distinct gait families.
