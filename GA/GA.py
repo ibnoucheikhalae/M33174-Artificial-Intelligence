@@ -33,7 +33,7 @@ from GA.kinematics import NUM_LEG_SEGS, NUM_LEGS, SOCKET_HEADINGS
 # Fitness is at most MAX_FITNESS, 0.9 saves only those who get 90% of MAX_FITNESS;
 # save distinct individuals strictly above this threshold.
 # FITNESS_SAVE_THRESHOLD = MAX_FITNESS * 0.673
-FITNESS_SAVE_THRESHOLD = 1.553
+FITNESS_SAVE_THRESHOLD = -3.01
 GAIT_DATA_DIRECTORY = Path(__file__).resolve().parents[1] / "NN" / "data"
 NUM_STEPS = 1  # Complete spread-close-spread cycles and knee lifts in a seed gait.
 
@@ -463,12 +463,12 @@ def main(printy: bool = False) -> int:
     num_generations = 1000
     crossover_rate = 0.9
     mutation_rate = 0.002
-    mutation_std = 0.005
-    tournament_size = 7
+    mutation_std = 0.05
+    tournament_size = 5
     selection_method = lambda pop, fitness, n: tournament_selection(
         pop, fitness, n, tournament_size=tournament_size
     )
-    initial_std = 0.01
+    initial_std = 0.1
     pop_seed = 42  # reproducible main() runs; change to None for a fresh random seed
     data_directory = Path(GAIT_DATA_DIRECTORY).resolve()
     print(
