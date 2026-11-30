@@ -477,6 +477,7 @@ def main(printy: bool = False) -> int:
         flush=True,
     )
     fitness_history = []
+    initial_best_gait = None
     qualifying_gaits = []
     qualifying_fitness = []
     generation_indices = []
@@ -486,7 +487,9 @@ def main(printy: bool = False) -> int:
         generation: int, fitness: NDArray[np.float64], population: NDArray[np.float64]
     ) -> None:
         """Collect summary scores and qualifying gaits, and optionally display progress."""
-        nonlocal fitneses
+        nonlocal fitneses, initial_best_gait
+        if generation == 0:
+            initial_best_gait = population[int(fitness.argmax())].copy()
         fitneses = fitness
         fitness_history.append((fitness.mean(), fitness.min(), fitness.max()))
         for index in np.flatnonzero(fitness > FITNESS_SAVE_THRESHOLD):
@@ -531,6 +534,7 @@ def main(printy: bool = False) -> int:
         "best_gait": last_generation[best_indx],
         "best_generation": last_generation,
         "fitness_history": np.asarray(fitness_history),
+        "initial_best_gait": initial_best_gait,
     }
     with open("recent_run.pkl", "wb") as file:
         pickle.dump(summ, file, protocol=pickle.HIGHEST_PROTOCOL)

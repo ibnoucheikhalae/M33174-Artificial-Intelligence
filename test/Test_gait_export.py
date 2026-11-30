@@ -168,6 +168,9 @@ class TestGaitExport(unittest.TestCase):
                 with Path("recent_run.pkl").open("rb") as file:
                     summary = pickle.load(file)
                 np.testing.assert_array_equal(summary["fitness_history"], expected_summary)
+                np.testing.assert_array_equal(
+                    summary["initial_best_gait"], histories[0][0, scores[0].argmax()]
+                )
                 paths = list(output.glob("*.npz"))
                 if np.any(scores > threshold):
                     self.assertEqual(len(paths), 1)
