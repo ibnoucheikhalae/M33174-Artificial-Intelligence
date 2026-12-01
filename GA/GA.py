@@ -27,6 +27,8 @@ from GA.gait_constants import (
     NUM_FRAMES,
     SPREAD,
     _STEP_PHASE_OFFSETS,
+    LEFT_MIN,
+    LEFT_MAX
 )
 from GA.kinematics import NUM_LEG_SEGS, NUM_LEGS, SOCKET_HEADINGS
 
@@ -79,7 +81,7 @@ def sinusoidal_seed_gait() -> NDArray[np.float64]:
 
 
 def init_population(
-    n: int, seed: Optional[int] = None, initial_std: float = 0.005
+    n: int, seed: Optional[int] = None, initial_std: Optional[float] = None
 ) -> NDArray[np.float64]:
     """
     Initialise a population of n individuals
@@ -112,12 +114,15 @@ def init_population(
     Nothing is pinned or clamped afterwards;
     all 300 frames of every individual are open to mutation/crossover.
     """
-    if not np.isfinite(initial_std) or initial_std < 0:
+    if initial_std is not None and (not np.isfinite(initial_std) or initial_std < 0):
         raise ValueError("initial_std must be finite and non-negative")
 
     rng = np.random.default_rng(seed)
     shape = (n, NUM_FRAMES, NUM_LEGS, NUM_LEG_SEGS)
-    return sinusoidal_seed_gait() + rng.normal(0.0, initial_std, size=shape)
+    hip_movement = \
+        rng.uniform(np.min(LEFT_MIN), np.max(LEFT_MAX), shape) if initial_std is None \
+        else rng.normal(0.0, initial_std, size=shape)
+    return sinusoidal_seed_gait() + hip_movement
 
 
 def evaluate_fitness(pop: NDArray[np.float64]) -> NDArray[np.float64]:
@@ -331,7 +336,7 @@ def run_GA(
         [NDArray[np.float64], NDArray[np.float64], int], NDArray[np.float64]
     ],
     pop_seed: Optional[int] = None,
-    initial_std: float = 0.005,
+    initial_std: Optional[float] = None,
     on_generation: Callable[[int, NDArray[np.float64], NDArray[np.float64]], None] | None = None,
 ) -> NDArray[np.float64]:
     """
@@ -469,7 +474,6 @@ def main(printy: bool = False) -> int:
         pop, fitness, n, tournament_size=tournament_size
     )
     initial_std = 0.1
-    pop_seed = 42  # reproducible main() runs; change to None for a fresh random seed
     data_directory = Path(GAIT_DATA_DIRECTORY).resolve()
     print(
         f"NN data export: fitness > {FITNESS_SAVE_THRESHOLD}; directory={data_directory}. "
@@ -513,7 +517,6 @@ def main(printy: bool = False) -> int:
         mutation_rate=mutation_rate,
         mutation_std=mutation_std,
         selection_method=selection_method,
-        pop_seed=pop_seed,
         initial_std=initial_std,
         on_generation=record_generation,
     )
@@ -555,7 +558,7 @@ def main(printy: bool = False) -> int:
         history,
         f"{selection_name} | population={population_size} | generations={num_generations}\n"
         f"crossover={crossover_rate:g} | mutation={mutation_rate:g} | std={mutation_std:g}"
-        f" | initial_std={initial_std} | seed={pop_seed}",
+        f" | initial_std={initial_std} ",
     )
     plt.show()
 
