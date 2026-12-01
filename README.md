@@ -25,6 +25,9 @@
         - [Evaluation and limitations](#evaluation-and-limitations)
         - [Saved outputs and generation](#saved-outputs-and-generation)
     3. [How we got here](#3-how-we-got-here)
+        - [Previous Idea](#the-previous-idea-predict-the-next-pose)
+        - [Why we replaced it](#why-we-replaced-it-for-this-task)
+        - [Further Improvements](#further-improvements)
     4. [References](#4-references)
 
 ## 1. Introduction
@@ -38,7 +41,7 @@ The repostitory is split into 2 directories, `./GA/` and `./NN/`, each containin
 
 ### Environment Setup
 
-This project is written entirely in python. Rendering and kinematatics were translated into python from the provided matlab script.
+This project is written entirely in python. Rendering and kinematatics were translated into python from the provided matlab script. Note that instructions assume you are on a unix-based system.
 We have provided an initialisation script `./init.sh` to create a virtual environment and install all our dependencies into it for you. To run this script simply type `./init.sh` in the shell. Then call `source venv/bin/activate` to activate the virtual environment.  
 
 See `requirements.txt` for the up-to-date list of requirements.
@@ -56,6 +59,17 @@ python -m GA.render_gait recent_run.pkl         # Animate the best gait
 
 python -m GA.try_all_ga_configs                 # Experiment parameter grid script
 ```
+
+Gaits are saved for NN training only when their fitness is strictly above the default
+`FITNESS_SAVE_THRESHOLD` of `-3`. If your run does not reach that value, lower the
+threshold for that run with the optional command line argument:
+
+```bash
+python -m GA.GA --fitness-save-threshold -5
+```
+
+Omitting the argument uses the default in `GA/GA.py`. Run `python -m GA.GA --help`
+to see the available option.
 
 | File | Role |
 | --- | --- |
@@ -130,15 +144,13 @@ Nominal ceiling is **2.3** (`MAX_FITNESS`); scores may go negative. `fitness_bre
 | Term              | What it measures                                                                                                         | Weight / scale |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------ | -------------- |
 | `step_reward`     | FK of the feet: visible lift, tetrapod antiphase (2+ couplets in oscillating movements——hip forward while up and back while planted). A hip-only fan scores ~0. | +1.0 max       |
-| `movement_reward` | Mean over 24 joints of $\min(\sigma_j / 0.15, 1)$. Stuck joints remin visible in the number.                                 | +0.3 max       |
-####WIDAD!!!!
-| `joint_limit`     | RMS range-normalised overflow. Replaces clamping method from before.                                                                        | 1.0 / 0.02     |
+| `movement_reward` | Mean over 24 joints of $\min(\sigma_j / 0.15, 1)$. Stuck joints remain visible in the number.                                 | +0.3 max       |
+| `joint_limit`     | Root mean squared (RMS) range-normalised overflow. Replaces clamping method from before.                                                                        | 1.0 / 0.02     |
 | `leg_overlap`     | Socket heading + hip spread stay in order around the body.                                                                  | 0.8 / 0.05     |
 | `target_pose`     | RMS error at frames 0, 150, 299 vs SPREAD/CLOSE/SPREAD. Weak on purpose as to not influence the gait too heavily.                                                 | 0.05 / 0.05    |
 | `acceleration`    | RMS second difference.                                                                                                   | 1.0 / 0.01     |
 | `symmetry`        | Left/right mirror.                                                                                                       | 0.3 / 0.10     |
-####WIDAD!!!!
-| `couple`          | Thigh/knee match on ipsilateral pairs . Hips excluded (front vs rear spread to hit CLOSE).                                   | 0.5 / 0.08     |
+| `couple`          | Thigh/knee match on ipsilateral (L2<->L4, L1<->L3, etc) pairs. Hips excluded (front vs rear spread to hit CLOSE).                                   | 0.5 / 0.08     |
 | `support`         | Shortage of planted feet below 3 per frame.                                                                              | 0.6 / 0.25     |
 
 
@@ -184,7 +196,7 @@ Current defaults in `GA.GA.main`:
 | `crossover_rate` | 0.9                |
 | `mutation_rate`  | 0.002              |
 | `mutation_std`   | 0.05 rad          |
-| `initial_std`    | 0.005 rad          |
+| `initial_std`    | 0.1 rad          |
 
 
 These values were derived through a combination of automated experimentation (see `GA.try_all_ga_configs.py`) followed by further human experimentation for refinement.
@@ -192,7 +204,8 @@ These values were derived through a combination of automated experimentation (se
 
 `run_GA` returns only the last population. Whatever invokes it can pass an `on_generation` hook each generation to plot fitness and save good gaits for Part 2.
 
-`./GA/GA.py` also defines a `FITNESS_SAVE_THRESHOLD` constant. Any individual with a fitness above this threshhold will be saved to `./NN/data/` for later Neural Network training.
+`./GA/GA.py` defines `FITNESS_SAVE_THRESHOLD` as the default export threshold (`-3.1`).
+Override it for a run with `--fitness-save-threshold VALUE`. Distinct individuals with fitness strictly above the selected threshold are saved to `./NN/data/` after evolution finishes, with that threshold recorded in the archive, for later Neural Network training.
 
 ### 4. Design History
 
@@ -264,7 +277,7 @@ Wang, B., Cui, X., Sun, J., and Gao, Y. (2021). Parameters optimization of centr
 
 ### 1. How to run the NN
 
-Once the virtual environment has been set up and activated, run these commands from the repository root after `./NN/data/` has been populated by at least 1 successful GA run:
+Once the virtual environment has been set up and activated, run these commands from the repository root after `./NN/data/` has been populated by at least 1 successful GA run. If a completed GA run saved no training data because no individuals exceeded its threshold, rerun evolution with a lower threshold, for example `python -m GA.GA --fitness-save-threshold -5`, to generate training data first.
 
 ```bash
 python -m NN.NN --train  # Train a neural network on the data stored in `./NN/data/`; Saves the trained model to `./NN/output/model.pkl`;
@@ -272,7 +285,7 @@ python -m NN.NN          # Load the model stored in `./NN/output/model.pkl` and 
 python -m GA.render_gait ./NN/output/generated_gait.npy  # Render the gait generated by the neural network stored in `./NN/output/model.pkl`
 ```
 
-Training uses all saved individuals in the `run_*.npz` archives and also saves `NN/output/training_loss.png`.
+Training uses all saved individuals in the `run_*.npz` archives and also saves `NN/output/training_loss.png`, `NN/output/prediction_vs_target.png`, and `NN/output/prediction_metrics.json`. The comparison and metrics are generated automatically after training; no extra command is needed.
 Generation prints fitness and movement scores; the separate rendering command opens the animation.
 
 ### 2. How it works
@@ -318,8 +331,7 @@ The default network is **5 -> 64 -> 24**: five inputs, one hidden layer with 64 
 It has 1,944 trainable weights and biases.
 
 The 64 neuron width was determined through experimentation. We tried widths 16, 32, 64, and 128. 64 and 128 had comparible losses at epoch 300, whilst 16 and 32 were both lower. We therefore settled for 64.
-
-#####AYO!!!!
+We also tried 2, 3, 4, and 5 hidden layers; each additional hidden layer only seemed to increase our error values. We're not certain why this is the case, but we hypothesise further propagation of the noise present in the training data.
 
 The `NeuralNetwork` implementation model uses **sigmoid hidden units and a linear output layer** (`a = z`).
 We chose linear outputs because joint angles are continuous, signed targets: the network can predict radians directly without min/max scaling or fixed output bounds.
@@ -328,15 +340,38 @@ The sigmoid hidden layer still learns a nonlinear mapping from phase to pose.
 
 Training uses the team's generic `NeuralNetwork` class in `NN/NN.py`: MSE across the 24 radian outputs, backpropagation, and gradient descent with an update after each frame example.
 The default learning rate is 0.1 and the default run is **5 epochs**.
-An epoch presents every saved gait in frame order. The loss plot (logarithmic y-axis) and console show
-dataset MSE before training (epoch 0) and after each completed epoch, using fixed
-weights at every measurement so the 0 -> 1 improvement is directly comparable.
+An epoch presents every saved gait in frame order. The loss plot (logarithmic y-axis) and console show dataset MSE before training (epoch 0) and after each completed epoch, using fixed weights at every measurement so the 0 -> 1 improvement is directly comparable.
 Xavier-uniform initialisation centres the weights with the aim of reducing initial saturation, following Glorot and Bengio (2010).
 Biases start at zero.
 
+| Network Implementation Detail | Our Value |
+| --------------- | --------- |
+| Number of hidden layers | 1 |
+| Neuron width | 64 |
+| Input size | 5 |
+| Output size | 24 |
+| Activation Functions | Linear output, sigmoid internal |
+| Learning rate | 0.1 |
+| Loss function | MSE |
+| Training Method | Gradient descent |
+| Training Dataset | Output gaits generated by GA above some threshold |
+
 #### Evaluation and limitations
 This workflow trains on all saved GA gaits: its loss measures reconstruction of those gaits, rather than held-out generalisation. It prints the generated gait's GA fitness and the mean per-joint range of motion over its last 50 frames.
-Inspect the loss curve and animation together; low angle error or legal joint
+The prediction comparison shows all 24 joint trajectories over 300 frames. The blue
+line is the final NN prediction, the dashed line is the mean GA training target,
+and the shaded band is the minimum-to-maximum range of the training targets at
+each frame. With one training gait, the mean is that actual gait and the band has
+zero width. The band describes target variation, not prediction uncertainty.
+
+The plot reports root mean squared error (RMSE), and the JSON file records RMSE
+and mean absolute error (MAE), both in radians, overall and for each of the 24
+joints. Errors are measured against **every original GA training target**, not
+just the plotted mean; disagreement between training gaits therefore remains
+visible in the scores. These are training reconstruction results, not held-out
+test results.
+
+Inspect the loss curve, target comparison, and animation together; low angle error or legal joint
 limits alone does not prove effective walking, and GA fitness is not a substitute
 for simulator measurements.
 
@@ -352,6 +387,10 @@ The workflow writes these files under `NN/output/`:
 
 - `model.pkl`: architecture, weights, biases and the `phase_pose_linear_v1` format identity.
 - `training_loss.png`: mean training MSE in radians squared by epoch.
+- `prediction_vs_target.png`: final NN predictions overlaid with the mean and range
+  of the GA training targets for all 24 joints, with training RMSE.
+- `prediction_metrics.json`: overall and per-joint training RMSE/MAE in radians,
+  plus counts of training gaits, frames, and angle values.
 - `generated_gait.npy`: one generated gait, shape `(1, 300, 8, 3)`, in radians.
 
 To render the saved output separately:
@@ -390,6 +429,11 @@ Supplying a true pose every ten predictions reduced the 300-epoch generation err
 We therefore rejected recursive pose prediction for this fixed-trajectory task and chose direct phase-to-pose prediction.
 A frame prediction no longer depends on earlier predicted angles, removing that route for cumulative error.
 The single-gait phase experiment gave held-out pose RMSE of 0.02784–0.02809 radians.
+
+#### Further Improvements
+In our testing, we regularly saw NN-generated gaits scoring a higher average "fitness" than the input gaits used to train the NN. This is most likely because of the removal of the noise present in the input data, leading to better scoring.
+
+Therefore, our intended direction for future improvment of NN-generated gaits would be to put focus into further improving the GA/fitness function, to increase the quality of input data before seeking to further improve the NN implementation.
 
 ### 4. References
 

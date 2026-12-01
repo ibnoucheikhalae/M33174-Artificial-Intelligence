@@ -464,6 +464,8 @@ def train_network(gait_path, model_path, epochs=5):
     Targets and linear outputs are actual same-frame angles in radians.
     No joint-limit scaling or clipping constrains the network's output.
     Dataset MSE before training and after each epoch is plotted beside the model.
+    Final predictions are compared with all GA training targets in a separate
+    24-joint plot and a JSON file of reconstruction errors.
     """
     import pickle
     from pathlib import Path
@@ -554,7 +556,14 @@ def train_network(gait_path, model_path, epochs=5):
     figure.savefig(model_path.parent / "training_loss.png")
     plt.close(figure)
 
+    from NN.evaluation import save_prediction_comparison
+
+    comparison_path, metrics_path = save_prediction_comparison(
+        generate_phase_gait(network), ga, model_path.parent
+    )
     print(f"Trained NN saved: {model_path}")
+    print(f"Training prediction comparison saved: {comparison_path}")
+    print(f"Training reconstruction metrics saved: {metrics_path}")
     return network
 
 
@@ -630,7 +639,8 @@ def generate_phase_gait(network):
 def main(train=False) -> int:
     """Train from NN/data, or load the model and save and score one gait.
 
-    Run python -m NN.NN --train to save NN/output/model.pkl and training_loss.png.
+    Run python -m NN.NN --train to save NN/output/model.pkl, training_loss.png,
+    prediction_vs_target.png and prediction_metrics.json.
     Omit --train to generate NN/output/generated_gait.npy from the saved model.
     Use python -m GA.render_gait on that file to animate it separately.
     """
@@ -643,7 +653,7 @@ def main(train=False) -> int:
     gait_path = root / "NN/data/"
 
     if train:
-        train_network(gait_path, model_path, epochs=2)
+        train_network(gait_path, model_path, epochs=5)
         return 0
 
     network = load_network(model_path)

@@ -150,8 +150,9 @@ class TestPhaseNetwork(unittest.TestCase):
             return original_train(network, inputs, targets, **kwargs)
 
         def observe_plot(figure, *args, **kwargs):
-            line = figure.axes[0].lines[0]
-            plotted.append((line.get_xdata().copy(), line.get_ydata().copy()))
+            if Path(args[0]).name == "training_loss.png":
+                line = figure.axes[0].lines[0]
+                plotted.append((line.get_xdata().copy(), line.get_ydata().copy()))
             return original_save(figure, *args, **kwargs)
 
         with tempfile.TemporaryDirectory() as directory:

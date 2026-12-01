@@ -1,11 +1,13 @@
 """Evolve spider gaits and automatically export qualifying individuals for the NN.
 
 The script's main function writes one archive under GAIT_DATA_DIRECTORY when an individual's
-fitness exceeds FITNESS_SAVE_THRESHOLD. All generations, including the initial
+fitness exceeds the selected threshold (FITNESS_SAVE_THRESHOLD by default).
+Use --fitness-save-threshold to override it. All generations, including the initial
 and final populations, are considered. Gaits stay in radians and are grouped by
 run so descendants can remain together in the NN's training/test split.
 """
 
+import argparse
 import hashlib
 import pickle
 import random
@@ -32,10 +34,9 @@ from GA.gait_constants import (
 )
 from GA.kinematics import NUM_LEG_SEGS, NUM_LEGS, SOCKET_HEADINGS
 
-# Fitness is at most MAX_FITNESS, 0.9 saves only those who get 90% of MAX_FITNESS;
-# save distinct individuals strictly above this threshold.
-# FITNESS_SAVE_THRESHOLD = MAX_FITNESS * 0.673
-FITNESS_SAVE_THRESHOLD = -3.01
+# Default minimum fitness for saving distinct individuals (strictly greater than).
+# Override for a run with --fitness-save-threshold.
+FITNESS_SAVE_THRESHOLD = -3.1
 GAIT_DATA_DIRECTORY = Path(__file__).resolve().parents[1] / "NN" / "data"
 NUM_STEPS = 1  # Complete spread-close-spread cycles and knee lifts in a seed gait.
 
@@ -301,11 +302,13 @@ def save_training_gaits(
     fitness: NDArray[np.float64],
     generation_indices: NDArray[np.int64],
     directory: Path = GAIT_DATA_DIRECTORY,
+    fitness_save_threshold: float | None = None,
 ) -> Path | None:
     """Save qualifying gaits, scores, and source generations collected by a callback.
 
     Gaits have shape (N, 300, 8, 3); fitness and generation_indices have shape
     (N,). Exact duplicates are stored once, using their first occurrence.
+    Record the threshold used by the caller, defaulting to FITNESS_SAVE_THRESHOLD.
     """
     if len(gaits) == 0:
         return None
@@ -321,7 +324,9 @@ def save_training_gaits(
         gaits=gaits[first_occurrences],
         fitness=fitness[first_occurrences],
         generation_indices=generation_indices[first_occurrences],
-        threshold=FITNESS_SAVE_THRESHOLD,
+        threshold=(
+            FITNESS_SAVE_THRESHOLD if fitness_save_threshold is None else fitness_save_threshold
+        ),
     )
     return output_path
 
@@ -456,9 +461,12 @@ def plot_fitness_history(fitness: NDArray[np.float64], configuration: str) -> "A
     return axes
 
 
-def main(printy: bool = False) -> int:
-    """Run the configured GA, export NN data, save the best gait, and plot fitness."""
+def main(printy: bool = False, fitness_save_threshold: float | None = None) -> int:
+    """Run the GA and export gaits strictly above the supplied or default threshold."""
     import matplotlib.pyplot as plt
+
+    if fitness_save_threshold is None:
+        fitness_save_threshold = FITNESS_SAVE_THRESHOLD
 
     # Tuned for DeltaF + final fitness (multi-seed checks).
     # Low mutation avoids stall; init_std=0.01 gives fair DeltaF headroom.
@@ -476,7 +484,7 @@ def main(printy: bool = False) -> int:
     initial_std = 0.1
     data_directory = Path(GAIT_DATA_DIRECTORY).resolve()
     print(
-        f"NN data export: fitness > {FITNESS_SAVE_THRESHOLD}; directory={data_directory}. "
+        f"NN data export: fitness > {fitness_save_threshold}; directory={data_directory}. "
         "Archives are saved after all generations finish.",
         flush=True,
     )
@@ -496,7 +504,7 @@ def main(printy: bool = False) -> int:
             initial_best_gait = population[int(fitness.argmax())].copy()
         fitneses = fitness
         fitness_history.append((fitness.mean(), fitness.min(), fitness.max()))
-        for index in np.flatnonzero(fitness > FITNESS_SAVE_THRESHOLD):
+        for index in np.flatnonzero(fitness > fitness_save_threshold):
             gait = population[index]
             qualifying_gaits.append(gait.copy())
             qualifying_fitness.append(fitness[index])
@@ -506,7 +514,7 @@ def main(printy: bool = False) -> int:
                 f"Generation {generation}/{num_generations}: "
                 f"best={fitness.max():.6f}; mean={fitness.mean():.6f}; "
                 f"worst={fitness.min():.6f}; "
-                f"qualifying={np.count_nonzero(fitness > FITNESS_SAVE_THRESHOLD)}",
+                f"qualifying={np.count_nonzero(fitness > fitness_save_threshold)}",
                 flush=True,
             )
 
@@ -522,10 +530,11 @@ def main(printy: bool = False) -> int:
     )
     archive_path = save_training_gaits(
         np.asarray(qualifying_gaits), np.asarray(qualifying_fitness),
-        np.asarray(generation_indices, dtype=np.int64), data_directory
+        np.asarray(generation_indices, dtype=np.int64), data_directory,
+        fitness_save_threshold=fitness_save_threshold,
     )
     if archive_path is None:
-        print(f"No gaits exceeded fitness {FITNESS_SAVE_THRESHOLD}; no NN data saved.", flush=True)
+        print(f"No gaits exceeded fitness {fitness_save_threshold}; no NN data saved.", flush=True)
     else:
         print(f"Saved qualifying NN training gaits to {archive_path}", flush=True)
 
@@ -566,4 +575,12 @@ def main(printy: bool = False) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(True))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--fitness-save-threshold",
+        type=float,
+        default=FITNESS_SAVE_THRESHOLD,
+        help="Save NN training gaits with fitness strictly above this value (default: %(default)s).",
+    )
+    args = parser.parse_args()
+    sys.exit(main(printy=True, fitness_save_threshold=args.fitness_save_threshold))
