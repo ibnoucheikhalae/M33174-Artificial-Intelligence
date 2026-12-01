@@ -288,6 +288,8 @@ python -m GA.render_gait ./NN/output/generated_gait.npy  # Render the gait gener
 Training uses all saved individuals in the `run_*.npz` archives and also saves `NN/output/training_loss.png`, `NN/output/prediction_vs_target.png`, and `NN/output/prediction_metrics.json`. The comparison and metrics are generated automatically after training; no extra command is needed.
 Generation prints fitness and movement scores; the separate rendering command opens the animation.
 
+Note that we have already provided a pre-trained model as part of the coursework package, so for assessment `python -m NN.NN` can be run immediately. This will use the pre-trained model. Any further training will overwrite this model.
+
 ### 2. How it works
 
 #### What the five inputs mean
