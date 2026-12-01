@@ -34,12 +34,13 @@ Doc strings in the source describe exact functionality of *how* each logical uni
 
 ### Repository Structure
 
-The repostitory is largely split into 2 directories, `./GA/` and `./NN/`, each containing the source code for part 1 and 2 of the coursework respectively.
+The repostitory is split into 2 directories, `./GA/` and `./NN/`, each containing the source code for part 1 and 2 of the coursework respectively.
 
 ### Environment Setup
 
 This project is written entirely in python. Rendering and kinematatics were translated into python from the provided matlab script.
 We have provided an initialisation script `./init.sh` to create a virtual environment and install all our dependencies into it for you. To run this script simply type `./init.sh` in the shell. Then call `source venv/bin/activate` to activate the virtual environment.  
+
 See `requirements.txt` for the up-to-date list of requirements.
 
 
@@ -61,11 +62,11 @@ python -m GA.try_all_ga_configs                 # Experiment parameter grid scri
 | `GA/gait_constants.py` | Defines gait-definition related constants used by other files such as joint limits, SPREAD/CLOSE keyframes, leg coupling map |
 | `GA/GA.py` | Runs the GA evolution. Includes initial population seeding, mutation/crossover, selection methods, `run_GA`, show live fitness plot, and export of qualifying gaits for NN training |
 | `GA/fitness_function.py` | Defines the fitness function used by the GA. Includes fitness-related constants, rewards, penalties, and a combined `fitness_function` |
-| `GA/kinematics.py` | Body/leg geometry and forward kinematics (from the supplied MATLAB; same robot as the plot) |
+| `GA/kinematics.py` | Body/leg geometry and forward kinematics (FK) (from the supplied MATLAB; same robot as the plot) |
 | `GA/plot_spider_pose.py` | One 3D pose (from the supplied MATLAB) |
 | `GA/render_gait.py` | Animate a full saved gait |
 | `GA/evolution_graphs.py` | Extra GA diagnostic plots (fitness evolution, initial vs evolved) |
-| `GA/try_all_ga_configs.py` | Experiment script: tries combinations of selection, crossover rate, mutation rate and step size, returns information about the best permutation |
+| `GA/try_all_ga_configs.py` | Experimental script: tries combinations of selection, crossover rate, mutation rate and step size, returns information about the best permutation -> influencing the subsequent changes made |
 
 For NN training, generation and rendering, see [How to run the NN](#1-how-to-run-the-nn).
 
@@ -100,15 +101,16 @@ The brief asks for a **gait**, so metrics like smoothness and stepping only make
 | Gene       | That joint at one frame            | 1                    |
 | Leg        | Coxa, femur, tibia at one frame    | 3                    |
 | Frame      | All eight legs                     | 24                   |
-| Chromosome | The full gait the operators act on | 300 \times 24 = 7200 |
+| Chromosome | The full gait the operators act on | 300 * 24 = 7200 |
 | Individual | One chromosome plus its fitness    | 1                    |
 
 
 Layout: `chromosome[frame][leg][joint]`, shape `(300, 8, 3)`, `float64`. One frame is the brief’s 1×24 pose (`[L1a, L1b, L1c, …, R1c]`), stacked over ~300 frames for a gait.  
 Leg order matches the brief/MATLAB model: L1, L2, L3, L4, R4, R3, R2, R1.  
-Joints are innermost → outermost: **coxa** (swings the leg around the body), **femur** (raises the upper leg), **tibia** (bends the lower leg). Angles are radians. (In code comments these are often called hip / thigh / knee — same three joints.)
 
-**Why the whole gait.** A pose-only GA cannot score stepping or the standing photos as a cycle. Manglik, Gupta and Bhanot (2016) encode a sequence of steps, each holding every leg’s three angles, using a six-legged model; we take that to eight legs and 300 frames.
+Joints are innermost -> outermost: **coxa** (swings the leg around the body), **femur** (raises the upper leg), **tibia** (bends the lower leg). Angles are radians. (In code comments these are often called hip / thigh / knee —— same three joints respectively.)
+
+**Why the whole gait.** A pose-only GA cannot score stepping or the standing photos as a cycle. Manglik, Gupta and Bhanot (2016) encode a sequence of steps, each holding every leg’s three angles, using a six-legged model; we take that from their robot's six legs to our spider's eight across 300 frames.
 
 **Why decimal?** We chose to represent the chromosome as a decimal over a binary because a binary representation would show the angles as fixed steps rather than continuous (Heinen and Osório, 2006a; Vice, Sukthankar and Douglas, 2022; Oliveira et al., 2011).
 
@@ -122,31 +124,38 @@ The fitness function is defined as `base_fitness + sum(rewards) - sum(penalties)
 
 $F = 1 + 0.3R_{\text{move}} + R_{\text{step}} - \sum_i \frac{w_i}{s_i} P_i$
 
-Nominal ceiling is **2.3** (`MAX_FITNESS`); scores may go negative. `fitness_breakdown` reports each weighted term. A raw error equal to scale s_i costs weight w_i. Detail for each penalty/reward is in `GA/fitness_function.py`.
+Nominal ceiling is **2.3** (`MAX_FITNESS`); scores may go negative. `fitness_breakdown` reports each weighted term. A raw error equal to scale $s_i$ costs weight $w_i$. Detail for each penalty/reward is in `GA/fitness_function.py`.
+
+
 | Term              | What it measures                                                                                                         | Weight / scale |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------ | -------------- |
-| `step_reward`     | FK of the feet: visible lift, tetrapod antiphase, hip forward while up and back while planted. A hip-only fan scores ~0. | +1.0 max       |
-| `movement_reward` | Mean over 24 joints of \min(\sigma_j / 0.15, 1). Stuck joints are visible in the number.                                 | +0.3 max       |
-| `joint_limit`     | RMS range-normalised overflow. Replaces clamping.                                                                        | 1.0 / 0.02     |
-| `leg_overlap`     | Socket heading + hip yaw stay in order around the body.                                                                  | 0.8 / 0.05     |
-| `target_pose`     | RMS error at frames 0, 150, 299 vs SPREAD/CLOSE/SPREAD. Weak on purpose.                                                 | 0.05 / 0.05    |
+| `step_reward`     | FK of the feet: visible lift, tetrapod antiphase (2+ couplets in oscillating movements——hip forward while up and back while planted). A hip-only fan scores ~0. | +1.0 max       |
+| `movement_reward` | Mean over 24 joints of $\min(\sigma_j / 0.15, 1)$. Stuck joints remin visible in the number.                                 | +0.3 max       |
+####WIDAD!!!!
+| `joint_limit`     | RMS range-normalised overflow. Replaces clamping method from before.                                                                        | 1.0 / 0.02     |
+| `leg_overlap`     | Socket heading + hip spread stay in order around the body.                                                                  | 0.8 / 0.05     |
+| `target_pose`     | RMS error at frames 0, 150, 299 vs SPREAD/CLOSE/SPREAD. Weak on purpose as to not influence the gait too heavily.                                                 | 0.05 / 0.05    |
 | `acceleration`    | RMS second difference.                                                                                                   | 1.0 / 0.01     |
 | `symmetry`        | Left/right mirror.                                                                                                       | 0.3 / 0.10     |
-| `couple`          | Thigh/knee match on ipsilateral pairs. Hips excluded (front vs rear yaw to hit CLOSE).                                   | 0.5 / 0.08     |
+####WIDAD!!!!
+| `couple`          | Thigh/knee match on ipsilateral pairs . Hips excluded (front vs rear spread to hit CLOSE).                                   | 0.5 / 0.08     |
 | `support`         | Shortage of planted feet below 3 per frame.                                                                              | 0.6 / 0.25     |
 
 
-Step and support use the same foot heights as the renderer (Heinen and Osório, 2006, also score feet on the ground rather than trusting joint motion). We do **not** reward closeness to the sinusoidal seed; this is in an attempt to encourage the chromosome to learn to *walk* as defined by the fitness function, rather than learning to blindly follow the sinusoidal motion.
+Step and support use the same foot heights as the renderer ((Heinen and Osório, 2006) also score feet on the ground rather than trusting joint motion). We do **not** reward closeness to the sinusoidal seed; this is in an *attempt* to encourage the chromosome to *learn* to walk as defined by the fitness function, rather than learning to blindly follow the sinusoidal motion.
 
 #### Selection, Mutation, and crossover
 
-**Selection.** Tournament. Configurable size gives more control over selection pressure than roulette selection -- another knob to turn when tuning the GA, the current value is size 7. Oliveira et al. (2011) also used tournament selection for a GA. Additionally, a single elite individual (the highest fitness) per generation is copied unchanged (Heinen and Osório, 2006a; Wang et al., 2021). This acts as a measure to prevent loss of promising genes, rather than as a genuine selection basis.
+**Selection.**  
+Tournament. Configurable size gives more control over selection pressure than roulette selection -- another knob to turn when tuning the GA, the current value is size 5. Oliveira et al. (2011) also used tournament selection for a GA. Additionally, a single elite individual (the highest fitness) per generation is copied unchanged (Heinen and Osório, 2006a; Wang et al., 2021). Whilst there was an awareness that extreme elitism will likely skew results towards a local maximum, this acts as a measure to prevent loss of promising genes, rather than as a genuine selection basis.
 
-**Crossover.** Uniform **whole-leg** blocks: with probability `crossover_rate` a pair crosses, each of eight legs swapped independently, taking that whole leg’s (all 3 angles) 300-frame path (Manglik, Gupta and Bhanot, 2016). Nothing downstream will smooth a cut through a leg, so the block is the unit.
+**Crossover.**  
+Uniform **whole-leg** blocks: with probability `crossover_rate` a pair crosses, each of eight legs swapped independently (Manglik, Gupta and Bhanot, 2016), taking that whole leg’s 300-frame path(inc. tibia, coxa and femur). Nothing downstream will attempt to smooth a "jerking" movement caused by a drastic angle change as result of a crossover.
 
-**Mutation.** Additive Gaussian: gene flips with `mutation_rate`, then $\mathcal{N}(0, \sigma^2)$ (Heinen and Osório, 2006b; Vice et al., 2022). No clamp, no neighbour-mean, no protected frames. Low `mutation_rate` (0.002) is on purpose: each child has on the order of 14 spikes. `mutation_rate = 0.01` drowned children in acceleration cost.
+**Mutation.**  
+Additive Gaussian: gene flips with `mutation_rate`, then $\mathcal{N}(0, \sigma^2)$ (Heinen and Osório, 2006b; Vice et al., 2022). No clamp, no neighbour-mean, no protected frames. Low `mutation_rate` (0.002) is on purpose: each child has on the order of 14 spikes. `mutation_rate = 0.01` drowned children in acceleration cost.
 
-Crossover and mutation do not fix bad angles. If a gait leaves the joint limits or crosses its legs, we still score it — the more wrong it is, the lower the fitness (e.g. 1° over a limit costs less than 50° over). Throwing invalid children away would discard almost everything early on in a 7,200-gene search. Soft penalties of this kind are standard (Raheem and Khaleel, 2015, for stability).
+Crossover and mutation do not fix bad angles. If a gait leaves the joint limits or crosses its legs, we still score it —— the more wrong it is, the lower the fitness (e.g. 1° over a limit costs less than 50° over). Throwing invalid children away would discard almost everything early on in a 7,200-gene search. Soft penalties of this kind are standard (Raheem and Khaleel, 2015, for stability).
 
 #### Generation 0
 
@@ -154,9 +163,9 @@ Every individual is `sinusoidal_seed_gait() + N(0, initial_std²)`. The current 
 
 The seed is:
 
-1. a coxa path through SPREAD → CLOSE → SPREAD, **phased with the lift** (forward in the air, back on the ground), `NUM_STEPS` cycles;
+1. a coxa path through SPREAD -> CLOSE -> SPREAD, **phased with the lift** (forward in the air, back on the ground), `NUM_STEPS` cycles;
 2. half-rectified sine femur/tibia lifts, tetrapod antiphase, same `NUM_STEPS`;
-3. no hard-coded fade back to standing at the end of the phase — endpoints stay evolvable;
+3. no hard-coded fade back to standing at the end of the phase——endpoints stay evolvable;
 4. independent Gaussian noise on every gene.
 
 After generation 0, every frame is open to crossover and mutation.
@@ -170,16 +179,16 @@ Current defaults in `GA.GA.main`:
 | Parameter        | `python -m GA.GA`  |
 | ---------------- | ------------------ |
 | Population       | 100                |
-| Generations      | 500                |
-| Selection        | tournament, size 7 |
+| Generations      | 1000                |
+| Selection        | tournament, size 5 |
 | `crossover_rate` | 0.9                |
 | `mutation_rate`  | 0.002              |
-| `mutation_std`   | 0.005 rad          |
+| `mutation_std`   | 0.05 rad          |
 | `initial_std`    | 0.005 rad          |
 
 
 These values were derived through a combination of automated experimentation (see `GA.try_all_ga_configs.py`) followed by further human experimentation for refinement.
-`try_all_ga_configs` trains on a grid of 2 × 3 × 3 × 3 = 54 configurations, not one-factor-at-a-time. Population sizes sit in the range Heinen and Osório (2006a) and Wang et al. (2021) used. No paper justified a single `crossover_rate`, `mutation_rate` pair, which is why we still sweep them.
+`try_all_ga_configs` trains on a grid of 2 × 3 × 3 × 3 = 54 configurations, not one-factor-at-a-time. Population sizes sit in the range Heinen and Osório (2006a) and Wang et al. (2021) used. No paper we found justified a single `crossover_rate`, `mutation_rate` pair, which is why we still sweep them.
 
 `run_GA` returns only the last population. Whatever invokes it can pass an `on_generation` hook each generation to plot fitness and save good gaits for Part 2.
 
@@ -196,7 +205,7 @@ The first GA treated “make it look like a walk” as something the GA should g
 - lock frames 0 and 299 to SPREAD;
 - score the whole gait against an essentially hand-drawn 300-frame walk.
 
-That reference interpolated SPREAD -> CLOSE -> SPREAD across 300 frames but only moved the **coxa**; femur and tibia stayed fixed. So the GA was never searching for a walk — it was copying a hips-only design. Bad children were fixed before fitness saw them.
+That reference interpolated SPREAD -> CLOSE -> SPREAD across 300 frames but only moved the **coxa**; femur and tibia stayed fixed. So the GA was never searching for a walk——it was copying a hips-only design. Bad children were 'fixed' before fitness could penalise them.
 
 #### Improvements in second iteration
 
@@ -216,20 +225,20 @@ We seeded **half** the population with a sine walk and left the rest uniform ran
 #### Third pass (where we're at now)
 
 - **every** individual starts as the seed walk plus random jitter on each angle (`initial_std`; see Parameters), not a 50/50 mix of perfect and junk;
-- coxa and femur/tibia share `NUM_STEPS` (one swing cycle = one lift) — the previous desync looked like tap-dancing;
+- coxa and femur/tibia share `NUM_STEPS` (one swing cycle = one lift)——the previous desync looked like tap-dancing;
 - coxa seed is forward while airborne and backward while planted, with no fade back to standing at the ends;
 - `step_reward` credits that same forward/back split, not just “the coxa moved while the foot was up”;
 - `target_pose` **weight 1.0 -> 0.05** so the last frames are not yanked onto CLOSE;
 - `acceleration` **weight 0.25 -> 1.0** to combat against jittering;
 - good enough gaits (fitness above a threshold) are saved to `NN/data/` for Part 2.
 
-The seed’s lift (sine) and coxa swing are only a start. They are not a fitness target.
+The seed’s lift (sine) and coxa swing are only a start. They are **not** a fitness target.
 
 ### 5. What the runs show
 
-**Current approach (noisy seed of everyone).** With every individual starting near the walk plus noise, longer runs show real improvement rather than an instant ceiling: a ~5k-gen check went about **−6.87 -> −1.38** (still shaky); another shorter check (seed 42, pop 100, 300 gens, current-style settings) was about **1.37 -> 1.45**, ΔF ≈ 0.08 and still climbing, which is why `main` now runs 500 gens.
+**Current approach (noisy seed of everyone).** With every individual starting near the walk plus noise, longer runs show real improvement rather than an instant ceiling: a ~5k-gen check went about **−6.87 -> −1.38** (still shaky); another shorter check (seed 42, pop 100, 300 gens, current-style settings) was about **1.37 -> 1.45**, ΔF ≈ 0.08 and still climbing, which is why `main` now runs 1000 gens.
 
-The honest claim: fitness rewards stepping and punishes illegal motion; we start from a sinusoidal approximation of a walk *with noise*; selection and mutation have room to move — a head start, not a designed walk in the fitness, and not an elite parked on an un-noised sine.
+The honest claim: fitness rewards stepping and punishes illegal motion; we start from a sinusoidal approximation of a walk *with noise*; selection and mutation have room to move —a head start, not a designed walk in the fitness, and not an elite parked on an un-noised sine.
 
 Render: `python -m GA.render_gait recent_run.pkl`. `main` also draws the fitness-history plot.
 
@@ -281,7 +290,8 @@ For frame `f` in `0..299`, let `t = f / 299`. Its five inputs are:
 | `sin(2πt)`, `cos(2πt)` | Position around one complete cycle |
 | `sin(4πt)`, `cos(4πt)` | Position around a cycle that repeats twice |
 
-**Why use more than `t`?** Time alone tells the network where it is in the animation, but a steadily increasing number does not directly show the repeated back-and-forth movement of a leg. The network could learn that movement from `t` alone, but supplying sine and cosine gives it repeating shapes to work with, so it can spend more of its learning on how those shapes relate to the GA joint angles. For example, a joint that swings forwards and then backwards has a rise-and-fall pattern that a sine wave already resembles.
+**Why use more than `t`?**  
+Time alone tells the network where it is in the animation, but a steadily increasing number does not directly show the repeated back-and-forth movement of a leg. The network could learn that movement from `t` alone, but supplying sine and cosine gives it repeating shapes to work with, so it can spend more of its learning on how those shapes relate to the GA joint angles. For example, a joint that swings forwards and then backwards has a rise-and-fall pattern that a sine wave already resembles.
 
 To build intuitition, we can think of `t` as a stopwatch and each sine/cosine pair as the position of a clock hand. One hand goes around once during the animation; the other goes around twice. Sine and cosine give the hand's vertical and horizontal positions. Both are useful because the same vertical position occurs on either side of the clock face; the horizontal position tells those points apart. Keeping `t` also distinguishes the start from the end, when both hands have returned to their starting positions. These sine/cosine inputs are called Fourier features.
 
@@ -294,20 +304,22 @@ the learned weights determine how those features map to the evolved gait.
 
 ```text
 GA evolves a complete 300-frame gait
-                 ↓
-For every frame: encode time → use the actual GA pose as the target
-                 ↓
+                 v
+For every frame: encode time -> use the actual GA pose as the target
+                 v
 Train the NN using prediction error against those GA poses
-                 ↓
+                 v
 Generate all 300 poses independently from their time features
 ```
 
 #### Architecture and learning
 
-The default network is **5 → 64 → 24**: five inputs, one hidden layer with 64 neurons, and one output for each joint in leg-major order L1, L2, L3, L4, R4, R3, R2, R1.
+The default network is **5 -> 64 -> 24**: five inputs, one hidden layer with 64 neurons, and one output for each joint in leg-major order L1, L2, L3, L4, R4, R3, R2, R1.
 It has 1,944 trainable weights and biases.
 
 The 64 neuron width was determined through experimentation. We tried widths 16, 32, 64, and 128. 64 and 128 had comparible losses at epoch 300, whilst 16 and 32 were both lower. We therefore settled for 64.
+
+#####AYO!!!!
 
 The `NeuralNetwork` implementation model uses **sigmoid hidden units and a linear output layer** (`a = z`).
 We chose linear outputs because joint angles are continuous, signed targets: the network can predict radians directly without min/max scaling or fixed output bounds.
@@ -318,7 +330,7 @@ Training uses the team's generic `NeuralNetwork` class in `NN/NN.py`: MSE across
 The default learning rate is 0.1 and the default run is **5 epochs**.
 An epoch presents every saved gait in frame order. The loss plot (logarithmic y-axis) and console show
 dataset MSE before training (epoch 0) and after each completed epoch, using fixed
-weights at every measurement so the 0→1 improvement is directly comparable.
+weights at every measurement so the 0 -> 1 improvement is directly comparable.
 Xavier-uniform initialisation centres the weights with the aim of reducing initial saturation, following Glorot and Bengio (2010).
 Biases start at zero.
 
@@ -328,7 +340,7 @@ Inspect the loss curve and animation together; low angle error or legal joint
 limits alone does not prove effective walking, and GA fitness is not a substitute
 for simulator measurements.
 
-With a test 3,616-gait archive, one epoch already makes **1,084,800 weight updates**. Therefore, learning is fast -- few epochs are needed. We therefore default to 5 epochs of training.
+With a test 3,616-gait archive, one epoch already makes **1,084,800 weight updates**. Therefore, learning is fast——few epochs are needed. We therefore default to 5 epochs of training.
 In the inspected one-epoch testing model, fitness rose from **1.56123** for the mean GA trajectory to **1.99450**. About **97% of this gain** came from a smaller acceleration penalty: the NN smoothed out jitter while largely preserving stepping.
 
 A time-only network generates **one trajectory**. It cannot choose between gait styles or adapt to disturbances. Training on multiple gaits with the same time inputs encourages their mean pose at each frame, which might be ineffective if their timing or styles differ.
@@ -352,11 +364,11 @@ python -m GA.render_gait NN/output/generated_gait.npy
 
 #### The previous idea: predict the next pose
 
-Our first design used **25 → 40 → 24**: the current 24 joint angles plus normalised frame number as inputs, and the next pose as the target. It was trained on true GA poses.
+Our first design used **25 -> 40 -> 24**: the current 24 joint angles plus normalised frame number as inputs, and the next pose as the target. It was trained on true GA poses.
 To generate 300 frames, we supplied a starting pose and repeatedly fed each predicted pose back into the network. This seemed useful because it could condition the next prediction on the current configuration.
 
 The difficulty was the change in inputs at generation time: the network then saw its own imperfect predictions rather than the true poses used during training.
-Errors could influence later predictions -- the nature of the feedback mechanism meant that errors accumulated.
+Errors could influence later predictions——the nature of the feedback mechanism meant that errors accumulated.
 
 #### Why we replaced it for this task
 
@@ -367,153 +379,8 @@ At 300 epochs, the results were:
 
 | Train/test direction | One-step RMSE using true previous poses | Recursive generation RMSE |
 | --- | ---: | ---: |
-| Run `0314dcd3…` → run `3c48185f…` | 0.01211 rad | 0.13763 rad |
-| Run `3c48185f…` → run `0314dcd3…` | 0.01193 rad | 0.13507 rad |
-
-Errors cover frames 1–299 and all joints, excluding the supplied seed pose.
-At 100 epochs, recursive error was already 4.4–4.7 times the one-step error across the six fits; at 300 epochs it was about 11 times larger.
-Longer training improved one-step predictions but worsened generation.
-Supplying a true pose every ten predictions reduced the 300-epoch generation error by about 81%, supporting feedback as a substantial source of error.
-
-We therefore rejected recursive pose prediction for this fixed-trajectory task and chose direct phase-to-pose prediction.
-A frame prediction no longer depends on earlier predicted angles, removing that route for cumulative error.
-The single-gait phase experiment gave held-out pose RMSE of 0.02784–0.02809 radians.
-
-### 4. References
-
-- Tancik, M. et al. (2020). *Fourier Features Let Networks Learn High Frequency
-  Functions in Low Dimensional Domains*. NeurIPS 33.
-  [Paper](https://proceedings.neurips.cc/paper_files/paper/2020/hash/55053683268957697aa39fba6f231c68-Abstract.html).
-- Kazemi, S. M. et al. (2019). *Time2Vec: Learning a Vector Representation of Time*.
-  arXiv:1907.05321. [Paper](https://arxiv.org/abs/1907.05321).
-- Goodfellow, I., Bengio, Y. and Courville, A. (2016). *Deep Learning*, chapter 6.
-  MIT Press. [Chapter](https://www.deeplearningbook.org/contents/mlp.html).
-- Glorot, X. and Bengio, Y. (2010). *Understanding the difficulty of training deep
-  feedforward neural networks*. AISTATS, PMLR 9, 249–256.
-  [Paper](https://proceedings.mlr.press/v9/glorot10a.html).
-- Bengio, S., Vinyals, O., Jaitly, N. and Shazeer, N. (2015). *Scheduled Sampling
-  for Sequence Prediction with Recurrent Neural Networks*. NeurIPS 28.
-  [Paper](https://arxiv.org/abs/1506.03099).
-
-
-## Part 2: Predicting Joint Angles Using Neural Networks
-
-### 1. How to run the NN
-
-Once the virtual environment has been set up and activated, run these commands from the repository root after `./NN/data/` has been populated by at least 1 successful GA run:
-
-```bash
-python -m NN.NN --train  # Train a neural network on the data stored in `./NN/data/`; Saves the trained model to `./NN/output/model.pkl`;
-python -m NN.NN          # Load the model stored in `./NN/output/model.pkl` and generate one full gait using it; Saves the gait to `./NN/output/generated_gait.npy`
-python -m GA.render_gait ./NN/output/generated_gait.npy  # Render the gait generated by the neural network stored in `./NN/output/model.pkl`
-```
-
-Training uses all saved individuals in the `run_*.npz` archives and also saves `NN/output/training_loss.png`.
-Generation prints fitness and movement scores; the separate rendering command opens the animation.
-
-### 2. How it works
-
-#### What the five inputs mean
-
-The network answers: **“At this point in the animation, what should the spider's 24 joint angles be?”** It predicts every pose directly, including frame zero.
-It needs no starting pose, and one prediction is never fed into the next.
-
-For frame `f` in `0..299`, let `t = f / 299`. Its five inputs are:
-
-| Input | What it tells the network |
-| --- | --- |
-| `t` | Progress through the full animation, from 0 to 1 |
-| `sin(2πt)`, `cos(2πt)` | Position around one complete cycle |
-| `sin(4πt)`, `cos(4πt)` | Position around a cycle that repeats twice |
-
-**Why use more than `t`?** Time alone tells the network where it is in the animation, but a steadily increasing number does not directly show the repeated back-and-forth movement of a leg. The network could learn that movement from `t` alone, but supplying sine and cosine gives it repeating shapes to work with, so it can spend more of its learning on how those shapes relate to the GA joint angles. For example, a joint that swings forwards and then backwards has a rise-and-fall pattern that a sine wave already resembles.
-
-To build intuitition, we can think of `t` as a stopwatch and each sine/cosine pair as the position of a clock hand. One hand goes around once during the animation; the other goes around twice. Sine and cosine give the hand's vertical and horizontal positions. Both are useful because the same vertical position occurs on either side of the clock face; the horizontal position tells those points apart. Keeping `t` also distinguishes the start from the end, when both hands have returned to their starting positions. These sine/cosine inputs are called Fourier features.
-
-This idea is not ours. Tancik et al. (2020) show that Fourier features can help networks learn functions that vary rapidly with their inputs. Time2Vec (Kazemi et al., 2019) also combines steady progress with repeating time features. These papers motivated our choice to try this method when using just `t` wasn't giving us the results we wanted. Comparitive results showed that using the fourier features input system decreased our error by roughly 6x at epoch 300.
-
-Please note that **the sine and cosine values are not the target joint angles.** The target for
-frame 75 is the GA gait's actual pose at frame 75, the target for frame 76 is its
-actual pose at frame 76, etc. The input features supply useful periodic building blocks;
-the learned weights determine how those features map to the evolved gait.
-
-```text
-GA evolves a complete 300-frame gait
-                 ↓
-For every frame: encode time → use the actual GA pose as the target
-                 ↓
-Train the NN using prediction error against those GA poses
-                 ↓
-Generate all 300 poses independently from their time features
-```
-
-#### Architecture and learning
-
-The default network is **5 → 64 → 24**: five inputs, one hidden layer with 64 neurons, and one output for each joint in leg-major order L1, L2, L3, L4, R4, R3, R2, R1.
-It has 1,944 trainable weights and biases.
-
-The 64 neuron width was determined through experimentation. We tried widths 16, 32, 64, and 128. 64 and 128 had comparible losses at epoch 300, whilst 16 and 32 were both lower. We therefore settled for 64.
-
-The `NeuralNetwork` implementation model uses **sigmoid hidden units and a linear output layer** (`a = z`).
-We chose linear outputs because joint angles are continuous, signed targets: the network can predict radians directly without min/max scaling or fixed output bounds.
-The output derivative is 1, avoiding output-activation saturation during mean squared error (MSE) training.
-The sigmoid hidden layer still learns a nonlinear mapping from phase to pose.
-
-Training uses the team's generic `NeuralNetwork` class in `NN/NN.py`: MSE across the 24 radian outputs, backpropagation, and gradient descent with an update after each frame example.
-The default learning rate is 0.1 and the default run is **5 epochs**.
-An epoch presents every saved gait in frame order. The loss plot (logarithmic y-axis) and console show
-dataset MSE before training (epoch 0) and after each completed epoch, using fixed
-weights at every measurement so the 0→1 improvement is directly comparable.
-Xavier-uniform initialisation centres the weights with the aim of reducing initial saturation, following Glorot and Bengio (2010).
-Biases start at zero.
-
-#### Evaluation and limitations
-This workflow trains on all saved GA gaits: its loss measures reconstruction of those gaits, rather than held-out generalisation. It prints the generated gait's GA fitness and the mean per-joint range of motion over its last 50 frames.
-Inspect the loss curve and animation together; low angle error or legal joint
-limits alone does not prove effective walking, and GA fitness is not a substitute
-for simulator measurements.
-
-With a test 3,616-gait archive, one epoch already makes **1,084,800 weight updates**. Therefore, learning is fast -- few epochs are needed. We therefore default to 5 epochs of training.
-In the inspected one-epoch testing model, fitness rose from **1.56123** for the mean GA trajectory to **1.99450**. About **97% of this gain** came from a smaller acceleration penalty: the NN smoothed out jitter while largely preserving stepping.
-
-A time-only network generates **one trajectory**. It cannot choose between gait styles or adapt to disturbances. Training on multiple gaits with the same time inputs encourages their mean pose at each frame, which might be ineffective if their timing or styles differ.
-Separate models or additional conditioning would be needed for distinct gait families.
-
-#### Saved outputs and generation
-
-The workflow writes these files under `NN/output/`:
-
-- `model.pkl`: architecture, weights, biases and the `phase_pose_linear_v1` format identity.
-- `training_loss.png`: mean training MSE in radians squared by epoch.
-- `generated_gait.npy`: one generated gait, shape `(1, 300, 8, 3)`, in radians.
-
-To render the saved output separately:
-
-```bash
-python -m GA.render_gait NN/output/generated_gait.npy
-```
-
-### 3. How we got here
-
-#### The previous idea: predict the next pose
-
-Our first design used **25 → 40 → 24**: the current 24 joint angles plus normalised frame number as inputs, and the next pose as the target. It was trained on true GA poses.
-To generate 300 frames, we supplied a starting pose and repeatedly fed each predicted pose back into the network. This seemed useful because it could condition the next prediction on the current configuration.
-
-The difficulty was the change in inputs at generation time: the network then saw its own imperfect predictions rather than the true poses used during training.
-Errors could influence later predictions -- the nature of the feedback mechanism meant that errors accumulated.
-
-#### Why we replaced it for this task
-
-We tested both complete-run train/test assignments using two generated GA archives (3,469 and 2,419 individuals).
-In each direction we sampled 16 training gaits and 32 testing gaits, keeping runs separate.
-Training used learning rate 0.1 and 100 epochs for 3 different seeds; one seed continued to 300 epochs.
-At 300 epochs, the results were:
-
-| Train/test direction | One-step RMSE using true previous poses | Recursive generation RMSE |
-| --- | ---: | ---: |
-| Run `0314dcd3…` → run `3c48185f…` | 0.01211 rad | 0.13763 rad |
-| Run `3c48185f…` → run `0314dcd3…` | 0.01193 rad | 0.13507 rad |
+| Run `0314dcd3…` -> run `3c48185f…` | 0.01211 rad | 0.13763 rad |
+| Run `3c48185f…` -> run `0314dcd3…` | 0.01193 rad | 0.13507 rad |
 
 Errors cover frames 1–299 and all joints, excluding the supplied seed pose.
 At 100 epochs, recursive error was already 4.4–4.7 times the one-step error across the six fits; at 300 epochs it was about 11 times larger.
